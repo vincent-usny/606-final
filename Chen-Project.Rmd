@@ -1,0 +1,245 @@
+---
+title: "DATA 606 Data Project Proposal"
+author: "Haoming Chen"
+date: "2025-11-21"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# Introduction
+
+This project studies how daily trading volume relates to daily returns for the S&P 500 index from October 2019 to October 2025.  This period covers several major market events, including the Covid-19 market crash, Fed interest rate increase, high inflation and tariff tension.  These events created meaningful variation in both market volatility and activity.
+
+
+This study uses historical S&P 500 data retrieved from Yahoo Finance through the tidyquant package.  Historical data can be also be accessed here: https://finance.yahoo.com/quote/%5EGSPC/history/.  Daily return is calculated from adjusted closing prices, and trading volume represents the total number of shares traded every day.  By analyzing summary statistics, visualizations, correlation tests and event subsets, the report evaluates whether changes in trading volume are associated with changes in daily returns. 
+
+
+```{r warning=FALSE, message=FALSE}
+# load packages
+library(tidyquant)
+library(tidyverse)
+library(scales)
+```
+
+# Data
+
+Yahoo Finance provides historical S&P 500 data that includes one row per trading day.  For each date, the dataset reports the open, high, low, close, adjusted close and trading volume.  The adjusted close accounts  for the corporations' actions such as paying out dividends.  Thus, it's the correct value for calculating returns.
+
+
+```{r message=FALSE}
+sp500 <- tq_get(
+ "^GSPC",
+ from = "2019-10-01",
+ to = "2025-10-01"
+) %>%
+  mutate(
+    daily_return = (adjusted/lag(adjusted))-1
+  # today's adjusted closing price divides by yesterday's, then minus 1
+  ) %>%
+  drop_na()
+```
+
+
+
+# Exploratory Data Analysis
+
+```{r}
+stats <- sp500 %>%
+  summarise(
+    n_days =n(),
+    avg_return = mean(daily_return),
+    sd_return = sd(daily_return),
+    avg_volume = mean(volume),
+    sd_volume = sd(volume),
+    cor_volume_return = cor(volume, daily_return)
+  ) 
+
+stats
+```
+
+**Based on the stats table, we had 1507 trading days from 2019 to 2025. The avg_return was about 0.063%, which indicated a very small positive amount the S&P500 gained daily and it was reasonable.  The sd_return was about 1.31%.  It measured the volatility daily.  About 2/3 of days the daily return fell between ±1.31%.**
+
+**The avg_volume was about 4.43 billion shares and the sd_volume was 1.07 billion shares.  Similarly,  2/3 of days the volumes fell between ±1.07 billion shares.  The correlation between volume and daily return was bout -0.065, which suggested a very week negative linear relationship.**
+
+# Results
+
+**Let's look at the distribution of trading volumes.**
+
+```{r fig.cap="Distribution of Trading Volume"}
+ggplot(data = sp500, aes(x=volume/1000000)) +
+  geom_histogram(bins=60, fill="lightgreen", color="white") +
+  xlab("Volume in million")
+
+```
+
+
+
+**In Figure 1, the volumes peaked around 3.75 billion shares and it was right-skewed, which meant there were fewer days with extremely high volumes that pulled the tail to the right.  It could be due to some major social-economic events.**
+
+
+
+**Histogram of Daily Return**
+
+```{r fig.cap="Distribution of Daily Returns"}
+ggplot(sp500, aes(x=daily_return)) +
+  geom_histogram(bins=60, fill="lightblue", color="white") +
+  labs(
+    x="Daily Return",
+    y="Frequency"
+  ) +
+  scale_x_continuous(labels=percent_format(accuracy=0.1))
+
+```
+
+
+**Unlike the distribution of volume, the distribution of daily return was normal (Figure 2).  Most daily returns clustered around 0.  The shape indicated that there were many small changes and fewer large ones.**
+
+**Line Plot: Daily Return and Scaled Volume**
+
+```{r fig.cap="Trends of Daily Return and Scaled Volume"}
+ggplot(sp500, aes(x=date)) +
+  geom_line(aes(y=daily_return*100, color="Daily Return")) +
+  geom_line(aes(y=scale(volume), color="Volume")) +
+  labs(
+    x="Date",
+    y=""
+  ) 
+# for the y axis:
+# percent for daily return and z score for scaled volume
+```
+
+
+**There were approximately 4 periods that the market experienced dramatic changes.  Between Feb. and April 2020, the market crashed due to Covid-19 pandemic.  Trading volumes spiked as panic selling and buying occurred while daily returns fluctuated extremely.**
+
+**The market experienced a lot of changes between 2022 and 2023.  We can separate it into two periods.  The first one was from March to June 2022, during which the Federal Reserve interest rate hiked.  Daily returns became volatile and the trading volumes increased.**
+
+**The second period in 2022 was from July to Dec. The inflation rate peaked and the daily returns had larger swings**
+
+**The last period was between March to April 2025.  The major reason for that was the U.S. government announced tariffs on imports from China, Canada and Mexico.  After that, the volume spiked and the daily returns fluctuated strongly in both the positive and negative ways. **
+
+
+
+**Scatter Plot: Volume and Daily Return**
+
+```{r fig.cap="Relationship: Volume and Daily Return"}
+ggplot(sp500, aes(x=volume/1000000, y=daily_return)) +
+  geom_point(alpha=0.4) +
+  geom_smooth(method="lm", formula=y~x, se=FALSE) +
+  labs(
+    x="Volume in million",
+    y="Daily Return"
+  ) +
+  scale_y_continuous(labels=percent_format(accuracy=0.1))
+
+```
+
+
+**Based on the stats, the correlation was only -0.0646, which indicated a weak negative relationship, and it corresponded with the slope of the reference line.  Most points clustered around 0% daily return, matching the histogram.  The outliers (very high daily return and volume) may correspond to special events.**
+
+
+
+
+# Event-based Analysis
+
+```{r}
+events <- data.frame(
+  event = c("Covid Crash", "Fed Rate Hike", "Inflation Peak", "Tariff Tension"),
+  start = as.Date(c("2020-02-20", "2022-03-15", "2022-07-01", "2025-04-01")),
+  end = as.Date(c("2020-04-30", "2022-06-30", "2022-12-31","2025-04-20"))
+)
+
+```
+
+
+## Covid-19 Market Crash 
+
+```{r}
+covid_period <- sp500 %>% 
+  filter(date >= events$start[1] & date <= events$end[1])
+  
+covid_period %>%
+  summarise(
+    n_days = n(),
+    avg_return = mean(daily_return),
+    sd_return = sd(daily_return),
+    max_return = max(daily_return),
+    min_return = min(daily_return),
+    avg_volume = mean(volume),
+    sd_volume = sd(volume),
+    max_volume = max(volume),
+    min_volume = min(volume),
+    cor_volume_return = cor(volume, daily_return)
+  )
+```
+**In this case, the covid crash period was from 2020-02-20 to 2020-04-30.**
+
+**From the previous overall stats, the normal avg_return was +0.063% per day, and the normal sd_return was ±1.31%.  In the normal days, daily returns mostly fell between -2.6% and +2.6%, while during the covid window, the daily return mostly fell between -4.3% and +4.3%.  The range of return was between -12% and +9%, which was the largest range in the past 5 years as shown in figure 1.3. **
+
+**The -0.086 correlation indicated higher volumes tend to have more negative returns although the relationship wasn't strong.**
+
+## Fed Interest Hiked and Inflation Peaked
+
+Noted that I combined two periods into one to analyze since they were continuous and happened in the same year.
+
+```{r}
+fed_inflation <- sp500 %>%
+  filter(date >= events$start[2] & date <= events$end[3])
+
+fed_inflation %>%
+  summarise(
+    n_days = n(),
+    avg_return = mean(daily_return),
+    sd_return = sd(daily_return),
+    max_return = max(daily_return),
+    min_return = min(daily_return),
+    avg_volume = mean(volume),
+    sd_volume = sd(volume),
+    max_volume = max(volume),
+    min_volume = min(volume),
+    cor_volume_return = cor(volume, daily_return)
+  )
+```
+
+**This period was from 2022-03-15 to 2022-12-31, during which both federal rate and inflation rate raised.**
+
+**Unlike Covid market crash, this period was higher but moderately volatile.  Daily return had elevated fluctuations over many months, referring to figure 1.3. **
+
+**The range of return was between -4.32% and +5.54%, which was significantly higher than normal level but smaller than Covid period.**
+
+## Tariff Tension
+
+```{r}
+tariff_tension <- sp500 %>%
+  filter(date >= events$start[4] & date <= events$end[4])
+
+tariff_tension %>%
+  summarise(
+    n_days = n(),
+    avg_return = mean(daily_return),
+    sd_return = sd(daily_return),
+    max_return = max(daily_return),
+    min_return = min(daily_return),
+    avg_volume = mean(volume),
+    sd_volume = sd(volume),
+    max_volume = max(volume),
+    min_volume = min(volume),
+    cor_volume_return = cor(volume, daily_return)
+  )
+```
+
+**This period only lasted for 13 days and had moderate to high volatility.**
+
+**Daily return ranged from -5.97% to +9.51%.  Daily return fluctuated about ± 3.78%, noticeably higher than normal (±1.3%).**
+
+
+# Conclusion
+
+This project used yahoo finance data to examine the relationship between trading volume and daily returns from 2019-10-01 to 2025-10-01.  The analysis covered several angles including the distributions of volume and daily returns, short and long term trends, numeric linearity and summary statistics.  Specific events were also separated to learn how return volatility and trading activity changed during stressful periods.
+
+Across the three event periods, daily returns showed much larger swings than normal, and average trading volume increased above average level.  Although the event-level correlations could be varied, the overall correlation for this dataset was -0.064, suggesting a weak negative relationship between volume and daily returns.  Higher volume may be slightly associated with decreased return.  However, the effect wasn't strong enough to conclude a linearity between volume and daily return.  Further study would be needed.
+
